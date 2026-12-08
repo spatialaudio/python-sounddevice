@@ -2522,14 +2522,16 @@ class WasapiSettings:
             flags |= _lib.paWinWasapiAutoConvert
         if explicit_sample_format:
             flags |= _lib.paWinWasapiExplicitSampleFormat
+        stream_option = _lib.eStreamOptionNone
+        if raw:
+            stream_option = _lib.eStreamOptionRaw
         self._streaminfo = _ffi.new('PaWasapiStreamInfo*', dict(
             size=_ffi.sizeof('PaWasapiStreamInfo'),
             hostApiType=_lib.paWASAPI,
             version=1,
             flags=flags,
+            streamOption=stream_option,
         ))
-        if raw:
-            self._streaminfo.streamOption = _lib.eStreamOptionRaw
 
 
 class _CallbackContext:
