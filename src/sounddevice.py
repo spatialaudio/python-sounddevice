@@ -1082,6 +1082,18 @@ class _StreamBase:
         This time may be used for synchronizing other events to the
         audio stream, for example synchronizing audio to MIDI.
 
+        The value is a clock reading, not the elapsed time since opening
+        or starting the stream. To measure elapsed time, save a reading
+        at the point you want to use as a baseline and subtract it from
+        later readings on the same stream::
+
+            start_time = stream.time
+            # Later, while the stream is still open:
+            elapsed = stream.time - start_time
+
+        If PortAudio returns zero, indicating an error, this property
+        raises `PortAudioError`.
+
         """
         time = _lib.Pa_GetStreamTime(self._ptr)
         if not time:
