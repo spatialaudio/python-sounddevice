@@ -2688,17 +2688,20 @@ class _CallbackContext:
 
     def write_outdata(self, outdata):
         silence = 128 if self.output_dtype == 'uint8' else 0
-        # 'float64' data is cast to 'float32' here:
-        outdata[:self.blocksize, self.output_mapping] = \
-            self.data[self.frame:self.frame + self.blocksize]
-        outdata[:self.blocksize, self.silent_channels] = silence
-        if self.loop and self.blocksize < len(outdata):
+        while True:
+            # 'float64' data is cast to 'float32' here:
+            outdata[:self.blocksize, self.output_mapping] = \
+                self.data[self.frame:self.frame + self.blocksize]
+            outdata[:self.blocksize, self.silent_channels] = silence
+            if self.blocksize == len(outdata):
+                return
+            if not self.loop or not self.frames:
+                outdata[self.blocksize:] = silence
+                return
+            # A short loop can wrap many times within one output block.
             self.frame = 0
             outdata = outdata[self.blocksize:]
             self.blocksize = min(self.frames, len(outdata))
-            self.write_outdata(outdata)
-        else:
-            outdata[self.blocksize:] = silence
 
     def callback_exit(self):
         if not self.blocksize:
