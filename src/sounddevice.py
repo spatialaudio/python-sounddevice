@@ -56,6 +56,7 @@ import os as _os
 import platform as _platform
 import sys as _sys
 import sysconfig as _sysconfig
+import threading as _threading
 from ctypes.util import find_library as _find_library
 from _sounddevice import ffi as _ffi
 
@@ -780,6 +781,7 @@ class _StreamBase:
         https://github.com/spatialaudio/python-rtmixer.
 
         """
+        self._lock = _threading.Lock()
         assert kind in ('input', 'output', 'duplex')
         assert wrap_callback in ('array', 'buffer', None)
         if wrap_callback == 'array':
@@ -1141,7 +1143,8 @@ class _StreamBase:
         stop, abort
 
         """
-        err = _lib.Pa_StartStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_StartStream(self._ptr)
         if err != _lib.paStreamIsNotStopped:
             _check(err, 'Error starting stream')
 
@@ -1156,7 +1159,8 @@ class _StreamBase:
         start, abort
 
         """
-        err = _lib.Pa_StopStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_StopStream(self._ptr)
         if not ignore_errors:
             _check(err, 'Error stopping stream')
 
@@ -1170,7 +1174,8 @@ class _StreamBase:
         start, stop
 
         """
-        err = _lib.Pa_AbortStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_AbortStream(self._ptr)
         if not ignore_errors:
             _check(err, 'Error aborting stream')
 
@@ -1181,8 +1186,9 @@ class _StreamBase:
         as if `abort()` had been called.
 
         """
-        err = _lib.Pa_CloseStream(self._ptr)
-        self._ptr = _ffi.NULL
+        with self._lock:
+            err = _lib.Pa_CloseStream(self._ptr)
+            self._ptr = _ffi.NULL
         if not ignore_errors:
             _check(err, 'Error closing stream')
 
@@ -1601,7 +1607,15 @@ class OutputStream(_OutputStreamBase):
 
 
 class Stream(InputStream, OutputStream):
-    """Stream for input and output.  See __init__()."""
+    """Stream for input and output.  See __init__().
+
+    The methods `start()`, `stop()`, `abort()` and `close()` of all
+    stream classes can be called from several threads at once.
+    This is not the case for `read()` and `write()`: on a stream that
+    is used from several threads, the user has to make sure that no
+    two of `read()`, `write()` and `close()` run at the same time.
+
+    """
 
     def __init__(self, samplerate=None, blocksize=None,
                  device=None, channels=None, dtype=None, latency=None,
@@ -1846,6 +1860,10 @@ class Stream(InputStream, OutputStream):
             .. code-block:: text
 
                 finished_callback() -> None
+
+            .. note:: The *finished_callback* must not call any methods
+               of the stream (e.g. `stop()` or `close()`), because it
+               is not permissible to call PortAudio functions from it.
 
         clip_off : bool, optional
             See `default.clip_off`.
