@@ -2476,7 +2476,9 @@ class CoreAudioSettings:
 
 class WasapiSettings:
 
-    def __init__(self, exclusive=False, auto_convert=False, explicit_sample_format=False):
+    def __init__(self, exclusive=False, auto_convert=False,
+                 explicit_sample_format=False, raw=False,
+                 match_format=False):
         """WASAPI-specific input/output settings.
 
         Objects of this class can be used as *extra_settings* argument
@@ -2505,6 +2507,19 @@ class WasapiSettings:
             mode or system mixer in Shared mode. This is required for
             accurate native format detection.
 
+        raw : bool
+            Open the stream as a RAW stream, which bypasses the audio
+            signal processing that Windows may apply, such as echo
+            cancellation, noise suppression and automatic gain control.
+            This only has an effect on Windows 8.1 or later, and only
+            if the device supports raw processing.
+
+        match_format : bool
+            Ask the audio engine to use the stream format requested by
+            the client.  The audio engine does this only if the format
+            is supported by the audio driver and its audio processing
+            objects.  This only has an effect on Windows 10 or later.
+
         Examples
         --------
         Setting exclusive mode when calling `play()`:
@@ -2526,11 +2541,17 @@ class WasapiSettings:
             flags |= _lib.paWinWasapiAutoConvert
         if explicit_sample_format:
             flags |= _lib.paWinWasapiExplicitSampleFormat
+        stream_option = _lib.eStreamOptionNone
+        if raw:
+            stream_option |= _lib.eStreamOptionRaw
+        if match_format:
+            stream_option |= _lib.eStreamOptionMatchFormat
         self._streaminfo = _ffi.new('PaWasapiStreamInfo*', dict(
             size=_ffi.sizeof('PaWasapiStreamInfo'),
             hostApiType=_lib.paWASAPI,
             version=1,
             flags=flags,
+            streamOption=stream_option,
         ))
 
 
