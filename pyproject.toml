@@ -1,5 +1,7 @@
 [build-system]
-requires = ["setuptools", "setuptools-scm", "cffi"]
+# setuptools-scm >= 10 also lists files inside git submodules, which puts the
+# PortAudio binaries of all platforms into every wheel and the sdist.
+requires = ["setuptools", "setuptools-scm<10", "cffi"]
 build-backend = "setuptools.build_meta"
 
 [project]
