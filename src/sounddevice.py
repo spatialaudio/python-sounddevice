@@ -2618,14 +2618,12 @@ class _CallbackContext:
         if out is None:
             if frames is None:
                 raise TypeError('frames must be specified')
+            if mapping is not None:
+                channels = len(np.atleast_1d(mapping))
             if channels is None:
                 channels = default.channels['input']
             if channels is None:
-                if mapping is None:
-                    raise TypeError(
-                        'Unable to determine number of input channels')
-                else:
-                    channels = len(np.atleast_1d(mapping))
+                raise TypeError('Unable to determine number of input channels')
             if dtype is None:
                 dtype = default.dtype['input']
             try:
