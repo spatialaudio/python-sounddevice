@@ -1128,7 +1128,12 @@ class _StreamBase:
 
     def __enter__(self):
         """Start  the stream in the beginning of a "with" statement."""
-        self.start()
+        try:
+            self.start()
+        except Exception:
+            # __exit__() is not called if __enter__() raises an exception
+            self.close()
+            raise
         return self
 
     def __exit__(self, *args):
@@ -2732,7 +2737,12 @@ class _CallbackContext:
                                   callback=callback,
                                   finished_callback=self.finished_callback,
                                   **kwargs)
-        self.stream.start()
+        try:
+            self.stream.start()
+        except Exception:
+            # The user has no reference to the stream and cannot close it
+            self.stream.close()
+            raise
         global _last_callback
         _last_callback = self
         if blocking:
