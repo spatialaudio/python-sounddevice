@@ -58,6 +58,7 @@ import sys as _sys
 import sysconfig as _sysconfig
 import threading as _threading
 from ctypes.util import find_library as _find_library
+from numbers import Integral as _Integral
 from _sounddevice import ffi as _ffi
 
 
@@ -2649,10 +2650,9 @@ class _CallbackContext:
             try:
                 out = np.empty((frames, channels), dtype, order='C')
             except TypeError as e:
-                from numbers import Integral
-                if not isinstance(frames, Integral):
+                if not isinstance(frames, _Integral):
                     raise TypeError("'frames' must be an integer") from e
-                if not isinstance(channels, Integral):
+                if not isinstance(channels, _Integral):
                     raise TypeError("'channels' must be an integer") from e
                 raise e
         else:
@@ -2927,8 +2927,8 @@ def _get_device_id(id_or_query_string, kind, raise_on_error=False):
             raise ValueError('Input and output device are different: {!r}'
                              .format(id_or_query_string))
 
-    if isinstance(id_or_query_string, int):
-        return id_or_query_string
+    if isinstance(id_or_query_string, _Integral):
+        return int(id_or_query_string)
     device_list = []
     for id, info in enumerate(query_devices()):
         if not kind or info['max_' + kind + '_channels'] > 0:
