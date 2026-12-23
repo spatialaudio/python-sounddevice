@@ -852,6 +852,10 @@ class _StreamBase:
                 oparameters = parameters
 
         ffi_callback = _ffi.callback('PaStreamCallback', error=_lib.paAbort)
+        # The callbacks don't use "self", which would be a reference cycle
+        channels = self._channels
+        dtype = self._dtype
+        samplesize = self._samplesize
 
         if callback is None:
             callback_ptr = _ffi.NULL
@@ -859,7 +863,7 @@ class _StreamBase:
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                data = _buffer(iptr, frames, self._channels, self._samplesize)
+                data = _buffer(iptr, frames, channels, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'input' and wrap_callback == 'array':
@@ -867,15 +871,15 @@ class _StreamBase:
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
                 data = _array(
-                    _buffer(iptr, frames, self._channels, self._samplesize),
-                    self._channels, self._dtype, self._samplesize)
+                    _buffer(iptr, frames, channels, samplesize),
+                    channels, dtype, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'output' and wrap_callback == 'buffer':
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                data = _buffer(optr, frames, self._channels, self._samplesize)
+                data = _buffer(optr, frames, channels, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'output' and wrap_callback == 'array':
@@ -883,16 +887,16 @@ class _StreamBase:
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
                 data = _array(
-                    _buffer(optr, frames, self._channels, self._samplesize),
-                    self._channels, self._dtype, self._samplesize)
+                    _buffer(optr, frames, channels, samplesize),
+                    channels, dtype, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'duplex' and wrap_callback == 'buffer':
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                ichannels, ochannels = self._channels
-                isize, osize = self._samplesize
+                ichannels, ochannels = channels
+                isize, osize = samplesize
                 idata = _buffer(iptr, frames, ichannels, isize)
                 odata = _buffer(optr, frames, ochannels, osize)
                 return _wrap_callback(
@@ -902,9 +906,9 @@ class _StreamBase:
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                ichannels, ochannels = self._channels
-                idtype, odtype = self._dtype
-                isize, osize = self._samplesize
+                ichannels, ochannels = channels
+                idtype, odtype = dtype
+                isize, osize = samplesize
                 idata = _array(
                     _buffer(iptr, frames, ichannels, isize),
                     ichannels, idtype, isize)
