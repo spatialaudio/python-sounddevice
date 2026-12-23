@@ -1,3 +1,6 @@
+unreleased:
+ * fix crash when a running stream is garbage collected
+
 0.5.6 (2026-08-17):
  * Fix architecture detection on Windows ARM64
 
