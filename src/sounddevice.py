@@ -1797,6 +1797,10 @@ class Stream(InputStream, OutputStream):
             applications such as soundfile players where a specific
             duration of output is required.  If another exception is
             raised, its traceback is printed to `sys.stderr`.
+            On Python 3.8 and newer, CFFI passes such an exception to
+            `sys.unraisablehook`, which an application can replace in
+            order to log it; *finished_callback* tells when the stream has
+            ended.
             Exceptions are *not* propagated to the main thread, i.e. the
             main Python program keeps running as if nothing had
             happened.
