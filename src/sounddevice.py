@@ -56,6 +56,7 @@ import os as _os
 import platform as _platform
 import sys as _sys
 import sysconfig as _sysconfig
+import weakref as _weakref
 from ctypes.util import find_library as _find_library
 from _sounddevice import ffi as _ffi
 
@@ -102,6 +103,10 @@ _sampleformats: ... = {
 
 _initialized = 0
 _last_callback = None
+# id(stream) -> stream, for all streams that have been opened and not closed
+_open_streams = _weakref.WeakValueDictionary()
+# Streams that have to be kept, because PortAudio may still use their callbacks
+_forgotten_streams = {}
 
 
 def play(data, samplerate=None, mapping=None, blocking=False, loop=False,
@@ -752,6 +757,8 @@ class _StreamBase:
         This class has the same properties and methods as `Stream`,
         except for `~Stream.read_available`/`~Stream.read()` and
         `~Stream.write_available`/`~Stream.write()`.
+        A subclass that defines ``__del__()`` must close the stream there
+        or call ``super().__del__()``.
 
         It can be created with the same parameters as `Stream`,
         except that there are three additional parameters
@@ -845,6 +852,10 @@ class _StreamBase:
                 oparameters = parameters
 
         ffi_callback = _ffi.callback('PaStreamCallback', error=_lib.paAbort)
+        # The callbacks don't use "self", which would be a reference cycle
+        channels = self._channels
+        dtype = self._dtype
+        samplesize = self._samplesize
 
         if callback is None:
             callback_ptr = _ffi.NULL
@@ -852,7 +863,7 @@ class _StreamBase:
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                data = _buffer(iptr, frames, self._channels, self._samplesize)
+                data = _buffer(iptr, frames, channels, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'input' and wrap_callback == 'array':
@@ -860,15 +871,15 @@ class _StreamBase:
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
                 data = _array(
-                    _buffer(iptr, frames, self._channels, self._samplesize),
-                    self._channels, self._dtype, self._samplesize)
+                    _buffer(iptr, frames, channels, samplesize),
+                    channels, dtype, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'output' and wrap_callback == 'buffer':
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                data = _buffer(optr, frames, self._channels, self._samplesize)
+                data = _buffer(optr, frames, channels, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'output' and wrap_callback == 'array':
@@ -876,16 +887,16 @@ class _StreamBase:
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
                 data = _array(
-                    _buffer(optr, frames, self._channels, self._samplesize),
-                    self._channels, self._dtype, self._samplesize)
+                    _buffer(optr, frames, channels, samplesize),
+                    channels, dtype, samplesize)
                 return _wrap_callback(callback, data, frames, time, status)
 
         elif kind == 'duplex' and wrap_callback == 'buffer':
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                ichannels, ochannels = self._channels
-                isize, osize = self._samplesize
+                ichannels, ochannels = channels
+                isize, osize = samplesize
                 idata = _buffer(iptr, frames, ichannels, isize)
                 odata = _buffer(optr, frames, ochannels, osize)
                 return _wrap_callback(
@@ -895,9 +906,9 @@ class _StreamBase:
 
             @ffi_callback
             def callback_ptr(iptr, optr, frames, time, status, _):
-                ichannels, ochannels = self._channels
-                idtype, odtype = self._dtype
-                isize, osize = self._samplesize
+                ichannels, ochannels = channels
+                idtype, odtype = dtype
+                isize, osize = samplesize
                 idata = _array(
                     _buffer(iptr, frames, ichannels, isize),
                     ichannels, idtype, isize)
@@ -915,14 +926,14 @@ class _StreamBase:
         self._callback = callback_ptr
         if userdata is None:
             userdata = _ffi.NULL
-        self._ptr = _ffi.new('PaStream**')
-        _check(_lib.Pa_OpenStream(self._ptr, iparameters, oparameters,
+        ptr = _ffi.new('PaStream**')
+        _check(_lib.Pa_OpenStream(ptr, iparameters, oparameters,
                                   samplerate, blocksize, stream_flags,
                                   callback_ptr, userdata),
                f'Error opening {self.__class__.__name__}')
 
         # dereference PaStream** --> PaStream*
-        self._ptr = self._ptr[0]
+        self._ptr = ptr[0]
 
         self._blocksize = blocksize
         info = _lib.Pa_GetStreamInfo(self._ptr)
@@ -951,8 +962,19 @@ class _StreamBase:
             _check(_lib.Pa_SetStreamFinishedCallback(self._ptr,
                                                      self._finished_callback))
 
+        _open_streams[id(self)] = self
+
     # Avoid confusion if something goes wrong before assigning self._ptr:
     _ptr = _ffi.NULL
+
+    def __del__(self):
+        # A stream that isn't stopped still calls its callbacks, so it must
+        # not be freed.  It isn't closed here, because the garbage collector
+        # may run on the audio thread.
+        # Another thread may close the stream during Pa_IsStreamStopped()
+        if (self._ptr and _lib.Pa_IsStreamStopped(self._ptr) != 1
+                and self._ptr):
+            _forgotten_streams[id(self)] = self
 
     @property
     def samplerate(self):
@@ -1183,6 +1205,11 @@ class _StreamBase:
         """
         err = _lib.Pa_CloseStream(self._ptr)
         self._ptr = _ffi.NULL
+        _open_streams.pop(id(self), None)
+        if err == _lib.paNoError:
+            _forgotten_streams.pop(id(self), None)
+        elif err not in (_lib.paBadStreamPtr, _lib.paNotInitialized):
+            _forgotten_streams[id(self)] = self
         if not ignore_errors:
             _check(err, 'Error closing stream')
 
@@ -2988,8 +3015,30 @@ def _terminate():
 
     """
     global _initialized
+    if _initialized == 1:
+        # Pa_Terminate() would close the streams, too, but the objects would
+        # keep their addresses, which PortAudio may use again for new streams
+        for stream in _all_streams():
+            # Not stream.close(), which a subclass may have overridden
+            _StreamBase.close(stream)
     _check(_lib.Pa_Terminate(), 'Error terminating PortAudio')
     _initialized -= 1
+    if not _initialized:
+        # Another thread may have opened streams since the loop above has
+        # started, those have been closed by Pa_Terminate().  Streams which
+        # failed to close have no address anymore and are still kept, because
+        # Pa_Terminate() doesn't close them and they may still be running.
+        for stream in _all_streams():
+            if stream._ptr:
+                stream._ptr = _ffi.NULL
+                _forgotten_streams.pop(id(stream), None)
+
+
+def _all_streams():
+    """Return a list of all open and forgotten streams."""
+    streams = [ref() for ref in _open_streams.valuerefs()]
+    streams += list(_forgotten_streams.values())
+    return [s for s in streams if s is not None]
 
 
 def _exit_handler():

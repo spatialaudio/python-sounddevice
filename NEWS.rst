@@ -1,3 +1,9 @@
+unreleased:
+ * fix crash when a running stream is garbage collected
+ * closed streams are freed without waiting for the garbage collector
+ * the last ``_terminate()`` closes all streams, closing an old stream object
+   after a restart no longer ends a new stream
+
 0.5.6 (2026-08-17):
  * Fix architecture detection on Windows ARM64
 
