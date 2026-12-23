@@ -3015,8 +3015,30 @@ def _terminate():
 
     """
     global _initialized
+    if _initialized == 1:
+        # Pa_Terminate() would close the streams, too, but the objects would
+        # keep their addresses, which PortAudio may use again for new streams
+        for stream in _all_streams():
+            # Not stream.close(), which a subclass may have overridden
+            _StreamBase.close(stream)
     _check(_lib.Pa_Terminate(), 'Error terminating PortAudio')
     _initialized -= 1
+    if not _initialized:
+        # Another thread may have opened streams since the loop above has
+        # started, those have been closed by Pa_Terminate().  Streams which
+        # failed to close have no address anymore and are still kept, because
+        # Pa_Terminate() doesn't close them and they may still be running.
+        for stream in _all_streams():
+            if stream._ptr:
+                stream._ptr = _ffi.NULL
+                _forgotten_streams.pop(id(stream), None)
+
+
+def _all_streams():
+    """Return a list of all open and forgotten streams."""
+    streams = [ref() for ref in _open_streams.valuerefs()]
+    streams += list(_forgotten_streams.values())
+    return [s for s in streams if s is not None]
 
 
 def _exit_handler():
