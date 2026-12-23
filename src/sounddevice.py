@@ -1945,7 +1945,7 @@ class CallbackFlags:
     __slots__ = '_flags'
 
     def __init__(self, flags=0x0):
-        self._flags = flags
+        self._flags = int(flags)
 
     def __repr__(self):
         flags = str(self)
@@ -2812,7 +2812,9 @@ def _get_stream_parameters(kind, device, channels, dtype, latency,
 
 def _wrap_callback(callback, *args):
     """Invoke callback function and check for custom exceptions."""
-    args = args[:-1] + (CallbackFlags(args[-1]),)
+    cf = CallbackFlags.__new__(CallbackFlags)
+    cf._flags = int(args[-1])
+    args = args[:-1] + (cf,)
     try:
         callback(*args)
     except CallbackStop:
@@ -2820,7 +2822,6 @@ def _wrap_callback(callback, *args):
     except CallbackAbort:
         return _lib.paAbort
     return _lib.paContinue
-
 
 def _buffer(ptr, frames, channels, samplesize):
     """Create a buffer object from a pointer to some memory."""
