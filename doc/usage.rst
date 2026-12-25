@@ -160,6 +160,30 @@ you should use the lower-level "stream" classes
 either with the "non-blocking" callback interface or with the "blocking"
 `Stream.read()` and `Stream.write()` methods, see `Blocking Read/Write Streams`_.
 
+Audio is processed in blocks of frames.  A frame contains one sample for
+each channel.  For example, at a sampling frequency of 48000 frames per
+second, 480 frames represent 10 milliseconds of audio, whether the stream
+has one or two channels.
+
+With the callback interface, PortAudio calls your function from a separate
+audio processing thread.  The rest of your program can continue running
+while the stream is active.  The callback always has to return in time for
+the next block, so keep it short and avoid waiting for input, reading
+files or performing other operations that can block.
+
+The NumPy-based `Stream` callback receives:
+
+* *indata*: the input audio as an array of shape ``(frames, channels)``.
+* *outdata*: the output array that must be filled with audio samples in
+  place (not replaced by assigning a new array to the local variable).
+* *frames*: the number of frames in this block, which may vary when the
+  stream uses the default blocksize of zero.
+* *time*: timestamps associated with this block and the callback invocation.
+* *status*: flags indicating events such as input overflow or output
+  underflow.
+
+See the `Stream` API reference for more details and callback restrictions.
+
 As an example for the "non-blocking" interface,
 the following code creates a `Stream` with a callback function
 that obtains audio data from the input channels
@@ -213,6 +237,69 @@ Instead of using a callback function,
 you can also use the "blocking" methods `Stream.read()` and `Stream.write()`
 (and of course the corresponding methods in `InputStream`, `OutputStream`,
 `RawStream`, `RawInputStream` and `RawOutputStream`).
+
+The difference is that the caller requests or supplies each block directly,
+instead of having PortAudio call a function whenever audio is ready.
+Do not supply a callback when opening a stream for blocking I/O.
+If the requested frames are not yet available (or the output buffer does
+not have enough room), the call waits for them.
+
+For example, the following code records one second of mono audio in
+100 blocks of 480 frames, assuming the default input device supports
+the specified sample rate and channel count:
+
+.. code:: python
+
+   import numpy as np
+   import sounddevice as sd
+
+   samplerate = 48000
+   block_frames = 480
+   blocks = []
+   had_overflow = False
+
+   with sd.InputStream(samplerate=samplerate, channels=1,
+                       dtype='float32') as stream:
+       for _ in range(100):
+           data, overflowed = stream.read(block_frames)
+           blocks.append(data)
+           had_overflow |= overflowed
+
+   recording = np.concatenate(blocks, axis=0)
+   print(recording.shape)  # (48000, 1)
+   print("Input overflow:", had_overflow)
+
+The :meth:`InputStream.read() <Stream.read>` method returns the recorded data and a flag
+indicating whether incoming samples were lost.  The data can be processed
+between reads, but taking too long may cause an overflow.
+
+To play the recording, you can pass successive blocks to
+:meth:`OutputStream.write() <Stream.write>`.  It waits until the supplied frames have been
+consumed into the output stream and returns a flag indicating an
+underflow.  Use a low output volume when playing recorded audio.
+
+.. code:: python
+
+   had_underflow = False
+   with sd.OutputStream(samplerate=samplerate, channels=1,
+                        dtype='float32') as stream:
+       for start in range(0, len(recording), block_frames):
+           had_underflow |= stream.write(recording[start:start + block_frames])
+
+   print("Output underflow:", had_underflow)
+
+Both examples use a context manager to start the stream on entry and
+stop and close it on exit.  The read and write calls occur in the
+calling thread, so there is no separate Python callback to manage.
+The `Stream.read_available` and `Stream.write_available` properties
+can be used to see how many frames can be read or written without
+waiting.
+
+Blocking streams are useful when your program naturally processes audio
+one block at a time.  Callback streams are useful when audio I/O must
+continue independently of the rest of the program.  For a single
+recording or playback, consider the convenience functions described
+above instead.
 
 .. _Jupyter: https://jupyter.org/
 .. _NumPy: https://numpy.org/
