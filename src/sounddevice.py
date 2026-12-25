@@ -252,7 +252,7 @@ def rec(frames=None, samplerate=None, channels=None, dtype=None,
     ----------------
     out : numpy.ndarray or subclass, optional
         If *out* is specified, the recorded data is written into the
-        given array instead of creating a new array.
+        given writable array instead of creating a new array.
         In this case, the arguments *frames*, *channels* and *dtype* are
         silently ignored!
         If *mapping* is given, its length must match the number of
@@ -2638,6 +2638,8 @@ class _CallbackContext:
                     raise TypeError("'channels' must be an integer") from e
                 raise e
         else:
+            if not out.flags.writeable:
+                raise ValueError("'out' must be a writable array")
             frames, channels = out.shape
             dtype = out.dtype
         dtype = _check_dtype(dtype)
