@@ -2928,7 +2928,7 @@ def _initialize():
     # Duping std file descriptors in a frozen context on windows will corrupt
     # the fd and cause issues with e.g. subprocess.check_output. This happens
     # for example in a compiled pyinstaller exe. See #461 for details.
-    if _sys.platform != 'win32' or not getattr(_sys, 'frozen', False):
+    if not (_sys.platform == 'win32' and getattr(_sys, 'frozen', False)):
         try:
             old_stderr = _os.dup(2)
             devnull = _os.open(_os.devnull, _os.O_WRONLY)
