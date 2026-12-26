@@ -162,14 +162,15 @@ either with the "non-blocking" callback interface or with the "blocking"
 
 Audio is processed in blocks of frames.  A frame contains one sample for
 each channel.  For example, at a sampling frequency of 48000 frames per
-second, 480 frames represent 10 milliseconds of audio, whether the stream
-has one or two channels.
+second, 480 frames represent 10 milliseconds of audio, regardless of the
+number of channels.
 
-With the callback interface, PortAudio calls your function from a separate
-audio processing thread.  The rest of your program can continue running
-while the stream is active.  The callback always has to return in time for
-the next block, so keep it short and avoid waiting for input, reading
-files or performing other operations that can block.
+With the callback interface, you provide a callback function when opening
+the stream.  PortAudio calls that function from a separate audio processing
+thread.  The rest of your program can continue running while the stream
+is active.  The callback always has to return in time for the next block,
+so keep it short and avoid waiting for input, reading files or performing
+other operations that can block.
 
 The NumPy-based `Stream` callback receives:
 
@@ -295,9 +296,10 @@ The `Stream.read_available` and `Stream.write_available` properties
 can be used to see how many frames can be read or written without
 waiting.
 
-Blocking streams are useful when your program naturally processes audio
-one block at a time.  Callback streams are useful when audio I/O must
-continue independently of the rest of the program.  For a single
+Both interfaces process audio in blocks.  With the blocking interface, the
+calling thread may spend time waiting in `Stream.read()` and `Stream.write()`
+between blocks.  With the callback interface, PortAudio schedules audio
+processing without blocking the rest of your program.  For a single
 recording or playback, consider the convenience functions described
 above instead.
 
