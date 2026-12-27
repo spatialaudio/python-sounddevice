@@ -2998,18 +2998,27 @@ def _initialize():
     is automatically called with the ``import sounddevice`` statement.
 
     """
+    global _initialized
     old_stderr = None
     try:
-        old_stderr = _os.dup(2)
-        devnull = _os.open(_os.devnull, _os.O_WRONLY)
-        _os.dup2(devnull, 2)
-        _os.close(devnull)
-    except OSError:
-        pass
-    try:
-        _check(_lib.Pa_Initialize(), 'Error initializing PortAudio')
-        global _initialized
+        try:
+            old_stderr = _os.dup(2)
+            devnull = _os.open(_os.devnull, _os.O_WRONLY)
+            _os.dup2(devnull, 2)
+            _os.close(devnull)
+        except OSError:
+            pass
+        # NB: This is incremented first because an exception (e.g.
+        #     KeyboardInterrupt) can be raised right after Pa_Initialize() has
+        #     succeeded.
         _initialized += 1
+        try:
+            _check(_lib.Pa_Initialize(), 'Error initializing PortAudio')
+        except BaseException:
+            # Pa_Initialize() can only fail if PortAudio isn't initialized yet
+            if _lib.Pa_GetHostApiCount() == _lib.paNotInitialized:
+                _initialized -= 1
+            raise
     finally:
         if old_stderr is not None:
             _os.dup2(old_stderr, 2)
@@ -3030,20 +3039,28 @@ def _terminate():
 def _exit_handler():
     assert _initialized >= 0
 
-    # We cleanup any open streams here since older versions of portaudio don't
-    # manage this (see github issue #1)
-    if _last_callback:
-        # NB: calling stop() first is required; without it portaudio hangs when
-        # calling close()
-        _last_callback.stream.stop()
-        _last_callback.stream.close()
-
-    while _initialized:
-        _terminate()
+    try:
+        # We cleanup any open streams here since older versions of portaudio
+        # don't manage this (see github issue #1)
+        if _last_callback:
+            # NB: calling stop() first is required; without it portaudio hangs
+            # when calling close()
+            _last_callback.stream.stop()
+            _last_callback.stream.close()
+    finally:
+        while _initialized:
+            _terminate()
 
 
 _atexit.register(_exit_handler)
-_initialize()
+try:
+    _initialize()
+except BaseException:
+    # NB: If the handler stayed registered, "atexit" would keep the partially
+    #     imported module alive (one more copy for each import attempt).
+    _exit_handler()
+    _atexit.unregister(_exit_handler)
+    raise
 
 if __name__ == '__main__':
     print(query_devices())
