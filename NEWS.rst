@@ -1,3 +1,7 @@
+unreleased:
+ * Make ``start()``, ``stop()``, ``abort()`` and ``close()`` safe to call
+   from several threads at once
+
 0.5.6 (2026-08-17):
  * Fix architecture detection on Windows ARM64
 

@@ -56,7 +56,9 @@ import os as _os
 import platform as _platform
 import sys as _sys
 import sysconfig as _sysconfig
+import threading as _threading
 from ctypes.util import find_library as _find_library
+from numbers import Integral as _Integral
 from _sounddevice import ffi as _ffi
 
 
@@ -780,6 +782,7 @@ class _StreamBase:
         https://github.com/spatialaudio/python-rtmixer.
 
         """
+        self._lock = _threading.Lock()
         assert kind in ('input', 'output', 'duplex')
         assert wrap_callback in ('array', 'buffer', None)
         if wrap_callback == 'array':
@@ -1125,7 +1128,12 @@ class _StreamBase:
 
     def __enter__(self):
         """Start  the stream in the beginning of a "with" statement."""
-        self.start()
+        try:
+            self.start()
+        except Exception:
+            # __exit__() is not called if __enter__() raises an exception
+            self.close()
+            raise
         return self
 
     def __exit__(self, *args):
@@ -1141,7 +1149,8 @@ class _StreamBase:
         stop, abort
 
         """
-        err = _lib.Pa_StartStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_StartStream(self._ptr)
         if err != _lib.paStreamIsNotStopped:
             _check(err, 'Error starting stream')
 
@@ -1156,7 +1165,8 @@ class _StreamBase:
         start, abort
 
         """
-        err = _lib.Pa_StopStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_StopStream(self._ptr)
         if not ignore_errors:
             _check(err, 'Error stopping stream')
 
@@ -1170,7 +1180,8 @@ class _StreamBase:
         start, stop
 
         """
-        err = _lib.Pa_AbortStream(self._ptr)
+        with self._lock:
+            err = _lib.Pa_AbortStream(self._ptr)
         if not ignore_errors:
             _check(err, 'Error aborting stream')
 
@@ -1181,8 +1192,9 @@ class _StreamBase:
         as if `abort()` had been called.
 
         """
-        err = _lib.Pa_CloseStream(self._ptr)
-        self._ptr = _ffi.NULL
+        with self._lock:
+            err = _lib.Pa_CloseStream(self._ptr)
+            self._ptr = _ffi.NULL
         if not ignore_errors:
             _check(err, 'Error closing stream')
 
@@ -1601,7 +1613,15 @@ class OutputStream(_OutputStreamBase):
 
 
 class Stream(InputStream, OutputStream):
-    """Stream for input and output.  See __init__()."""
+    """Stream for input and output.  See __init__().
+
+    The methods `start()`, `stop()`, `abort()` and `close()` of all
+    stream classes can be called from several threads at once.
+    This is not the case for `read()` and `write()`: on a stream that
+    is used from several threads, the user has to make sure that no
+    two of `read()`, `write()` and `close()` run at the same time.
+
+    """
 
     def __init__(self, samplerate=None, blocksize=None,
                  device=None, channels=None, dtype=None, latency=None,
@@ -1797,6 +1817,10 @@ class Stream(InputStream, OutputStream):
             applications such as soundfile players where a specific
             duration of output is required.  If another exception is
             raised, its traceback is printed to `sys.stderr`.
+            On Python 3.8 and newer, CFFI passes such an exception to
+            `sys.unraisablehook`, which an application can replace in
+            order to log it; *finished_callback* tells when the stream has
+            ended.
             Exceptions are *not* propagated to the main thread, i.e. the
             main Python program keeps running as if nothing had
             happened.
@@ -1846,6 +1870,10 @@ class Stream(InputStream, OutputStream):
             .. code-block:: text
 
                 finished_callback() -> None
+
+            .. note:: The *finished_callback* must not call any methods
+               of the stream (e.g. `stop()` or `close()`), because it
+               is not permissible to call PortAudio functions from it.
 
         clip_off : bool, optional
             See `default.clip_off`.
@@ -2631,10 +2659,9 @@ class _CallbackContext:
             try:
                 out = np.empty((frames, channels), dtype, order='C')
             except TypeError as e:
-                from numbers import Integral
-                if not isinstance(frames, Integral):
+                if not isinstance(frames, _Integral):
                     raise TypeError("'frames' must be an integer") from e
-                if not isinstance(channels, Integral):
+                if not isinstance(channels, _Integral):
                     raise TypeError("'channels' must be an integer") from e
                 raise e
         else:
@@ -2670,17 +2697,20 @@ class _CallbackContext:
 
     def write_outdata(self, outdata):
         silence = 128 if self.output_dtype == 'uint8' else 0
-        # 'float64' data is cast to 'float32' here:
-        outdata[:self.blocksize, self.output_mapping] = \
-            self.data[self.frame:self.frame + self.blocksize]
-        outdata[:self.blocksize, self.silent_channels] = silence
-        if self.loop and self.blocksize < len(outdata):
+        while True:
+            # 'float64' data is cast to 'float32' here:
+            outdata[:self.blocksize, self.output_mapping] = \
+                self.data[self.frame:self.frame + self.blocksize]
+            outdata[:self.blocksize, self.silent_channels] = silence
+            if self.blocksize == len(outdata):
+                return
+            if not self.loop or not self.frames:
+                outdata[self.blocksize:] = silence
+                return
+            # A short loop can wrap many times within one output block.
             self.frame = 0
             outdata = outdata[self.blocksize:]
             self.blocksize = min(self.frames, len(outdata))
-            self.write_outdata(outdata)
-        else:
-            outdata[self.blocksize:] = silence
 
     def callback_exit(self):
         if not self.blocksize:
@@ -2707,7 +2737,12 @@ class _CallbackContext:
                                   callback=callback,
                                   finished_callback=self.finished_callback,
                                   **kwargs)
-        self.stream.start()
+        try:
+            self.stream.start()
+        except Exception:
+            # The user has no reference to the stream and cannot close it
+            self.stream.close()
+            raise
         global _last_callback
         _last_callback = self
         if blocking:
@@ -2906,8 +2941,8 @@ def _get_device_id(id_or_query_string, kind, raise_on_error=False):
             raise ValueError('Input and output device are different: {!r}'
                              .format(id_or_query_string))
 
-    if isinstance(id_or_query_string, int):
-        return id_or_query_string
+    if isinstance(id_or_query_string, _Integral):
+        return int(id_or_query_string)
     device_list = []
     for id, info in enumerate(query_devices()):
         if not kind or info['max_' + kind + '_channels'] > 0:
