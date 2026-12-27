@@ -2971,10 +2971,17 @@ def _initialize():
         _os.close(devnull)
     except OSError:
         pass
+    global _initialized
+    # NB: This is incremented first because an exception (e.g. KeyboardInterrupt)
+    #     can be raised right after Pa_Initialize() has succeeded.
+    _initialized += 1
     try:
         _check(_lib.Pa_Initialize(), 'Error initializing PortAudio')
-        global _initialized
-        _initialized += 1
+    except BaseException:
+        # Pa_Initialize() can only fail if PortAudio isn't initialized already
+        if _lib.Pa_GetHostApiCount() == _lib.paNotInitialized:
+            _initialized -= 1
+        raise
     finally:
         if old_stderr is not None:
             _os.dup2(old_stderr, 2)
