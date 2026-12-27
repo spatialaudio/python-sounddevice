@@ -3007,10 +3007,15 @@ def _exit_handler():
         _terminate()
 
 
-_initialize()
-# NB: If this were registered before a failing _initialize(), it would keep the
-#     partially imported module alive (one more copy for each import attempt).
 _atexit.register(_exit_handler)
+try:
+    _initialize()
+except BaseException:
+    # NB: If the handler stayed registered, "atexit" would keep the partially
+    #     imported module alive (one more copy for each import attempt).
+    _exit_handler()
+    _atexit.unregister(_exit_handler)
+    raise
 
 if __name__ == '__main__':
     print(query_devices())
