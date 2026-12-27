@@ -2963,25 +2963,27 @@ def _initialize():
     is automatically called with the ``import sounddevice`` statement.
 
     """
+    global _initialized
     old_stderr = None
     try:
-        old_stderr = _os.dup(2)
-        devnull = _os.open(_os.devnull, _os.O_WRONLY)
-        _os.dup2(devnull, 2)
-        _os.close(devnull)
-    except OSError:
-        pass
-    global _initialized
-    # NB: This is incremented first because an exception (e.g. KeyboardInterrupt)
-    #     can be raised right after Pa_Initialize() has succeeded.
-    _initialized += 1
-    try:
-        _check(_lib.Pa_Initialize(), 'Error initializing PortAudio')
-    except BaseException:
-        # Pa_Initialize() can only fail if PortAudio isn't initialized already
-        if _lib.Pa_GetHostApiCount() == _lib.paNotInitialized:
-            _initialized -= 1
-        raise
+        try:
+            old_stderr = _os.dup(2)
+            devnull = _os.open(_os.devnull, _os.O_WRONLY)
+            _os.dup2(devnull, 2)
+            _os.close(devnull)
+        except OSError:
+            pass
+        # NB: This is incremented first because an exception (e.g.
+        #     KeyboardInterrupt) can be raised right after Pa_Initialize() has
+        #     succeeded.
+        _initialized += 1
+        try:
+            _check(_lib.Pa_Initialize(), 'Error initializing PortAudio')
+        except BaseException:
+            # Pa_Initialize() can only fail if PortAudio isn't initialized yet
+            if _lib.Pa_GetHostApiCount() == _lib.paNotInitialized:
+                _initialized -= 1
+            raise
     finally:
         if old_stderr is not None:
             _os.dup2(old_stderr, 2)
