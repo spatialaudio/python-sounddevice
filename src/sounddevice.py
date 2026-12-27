@@ -104,6 +104,7 @@ _sampleformats: ... = {
 
 _initialized = 0
 _last_callback = None
+_started_streams = set()  # Keeps streams and their callbacks alive
 
 
 def play(data, samplerate=None, mapping=None, blocking=False, loop=False,
@@ -1153,6 +1154,7 @@ class _StreamBase:
             err = _lib.Pa_StartStream(self._ptr)
         if err != _lib.paStreamIsNotStopped:
             _check(err, 'Error starting stream')
+        _started_streams.add(self)
 
     def stop(self, ignore_errors=True):
         """Terminate audio processing.
@@ -1195,6 +1197,7 @@ class _StreamBase:
         with self._lock:
             err = _lib.Pa_CloseStream(self._ptr)
             self._ptr = _ffi.NULL
+        _started_streams.discard(self)
         if not ignore_errors:
             _check(err, 'Error closing stream')
 
