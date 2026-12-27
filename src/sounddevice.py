@@ -1152,9 +1152,9 @@ class _StreamBase:
         """
         with self._lock:
             err = _lib.Pa_StartStream(self._ptr)
-        if err != _lib.paStreamIsNotStopped:
-            _check(err, 'Error starting stream')
-        _started_streams.add(self)
+            if err != _lib.paStreamIsNotStopped:
+                _check(err, 'Error starting stream')
+            _started_streams.add(self)
 
     def stop(self, ignore_errors=True):
         """Terminate audio processing.
@@ -1197,7 +1197,7 @@ class _StreamBase:
         with self._lock:
             err = _lib.Pa_CloseStream(self._ptr)
             self._ptr = _ffi.NULL
-        _started_streams.discard(self)
+            _started_streams.discard(self)
         if not ignore_errors:
             _check(err, 'Error closing stream')
 
