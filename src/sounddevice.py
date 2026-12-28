@@ -2409,6 +2409,124 @@ class AsioSettings:
             flags=_lib.paAsioUseChannelSelectors,
             channelSelectors=self._selectors))
 
+    @staticmethod
+    def _get_channel_name(device, channel_index, kind):
+        if isinstance(channel_index, bool) or not isinstance(channel_index, _Integral):
+            raise TypeError('channel_index must be an integer')
+        channel_index = int(channel_index)
+        if channel_index < 0:
+            raise ValueError('channel_index must be non-negative')
+        device_id = _get_device_id(device, kind, raise_on_error=True)
+        fn_name = (
+            'PaAsio_GetInputChannelName'
+            if kind == 'input'
+            else 'PaAsio_GetOutputChannelName'
+        )
+        try:
+            fn = getattr(_lib, fn_name)
+        except AttributeError as e:
+            raise PortAudioError(
+                f'{fn_name} is not available in this PortAudio library '
+                '(ASIO support required)'
+            ) from e
+        name_ptr = _ffi.new('const char**')
+        _check(fn(device_id, channel_index, name_ptr))
+        if name_ptr[0] == _ffi.NULL:
+            return ''
+        name_bytes = _ffi_string(name_ptr[0])
+        try:
+            return name_bytes.decode('utf-8')
+        except UnicodeDecodeError:
+            # See https://github.com/spatialaudio/python-sounddevice/issues/490
+            import locale
+            return name_bytes.decode(locale.getpreferredencoding())
+
+    @classmethod
+    def get_input_channel_name(cls, device, channel_index):
+        """Return the hardware name of an ASIO input channel.
+
+        Parameters
+        ----------
+        device : int or str or None
+            Device ID, device name substring(s), or ``None`` to use
+            `default.device`.
+        channel_index : int
+            Zero-based input channel index.
+
+        Returns
+        -------
+        str
+            The channel name reported by the ASIO driver.
+
+        """
+        return cls._get_channel_name(device, channel_index, 'input')
+
+    @classmethod
+    def get_output_channel_name(cls, device, channel_index):
+        """Return the hardware name of an ASIO output channel.
+
+        Parameters
+        ----------
+        device : int or str or None
+            Device ID, device name substring(s), or ``None`` to use
+            `default.device`.
+        channel_index : int
+            Zero-based output channel index.
+
+        Returns
+        -------
+        str
+            The channel name reported by the ASIO driver.
+
+        """
+        return cls._get_channel_name(device, channel_index, 'output')
+
+    @classmethod
+    def get_input_channel_names(cls, device=None):
+        """Return a list of all hardware input channel names for an ASIO device.
+
+        Parameters
+        ----------
+        device : int or str or None, optional
+            Device ID, device name substring(s), or ``None`` to use
+            `default.device`.
+
+        Returns
+        -------
+        list of str
+            Hardware channel names for all input channels of *device*.
+
+        """
+        device_id = _get_device_id(device, 'input', raise_on_error=True)
+        info = query_devices(device_id)
+        return [
+            cls._get_channel_name(device_id, ch, 'input')
+            for ch in range(int(info['max_input_channels']))
+        ]
+
+    @classmethod
+    def get_output_channel_names(cls, device=None):
+        """Return a list of all hardware output channel names for an ASIO device.
+
+        Parameters
+        ----------
+        device : int or str or None, optional
+            Device ID, device name substring(s), or ``None`` to use
+            `default.device`.
+
+        Returns
+        -------
+        list of str
+            Hardware channel names for all output channels of *device*.
+
+        """
+        device_id = _get_device_id(device, 'output', raise_on_error=True)
+        info = query_devices(device_id)
+        return [
+            cls._get_channel_name(device_id, ch, 'output')
+            for ch in range(int(info['max_output_channels']))
+        ]
+
 
 class CoreAudioSettings:
 

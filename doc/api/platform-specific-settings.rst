@@ -13,6 +13,7 @@ Platform-specific Settings
       WasapiSettings
 
 .. autoclass:: AsioSettings
+   :members:
 
 .. autoclass:: CoreAudioSettings
 

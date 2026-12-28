@@ -246,6 +246,11 @@ typedef struct PaAsioStreamInfo
     int *channelSelectors;
 } PaAsioStreamInfo;
 
+PaError PaAsio_GetInputChannelName( PaDeviceIndex device, int channelIndex,
+                                    const char** channelName );
+PaError PaAsio_GetOutputChannelName( PaDeviceIndex device, int channelIndex,
+                                     const char** channelName );
+
 /* pa_win_wasapi.h */
 
 typedef enum PaWasapiFlags
