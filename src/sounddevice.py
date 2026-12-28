@@ -2780,6 +2780,8 @@ def _check_mapping(mapping, channels):
     else:
         mapping = np.array(mapping, copy=True)
         mapping = np.atleast_1d(mapping)
+        if mapping.ndim != 1:
+            raise ValueError('mapping must be one-dimensional')
         if mapping.min() < 1:
             raise ValueError('channel numbers must not be < 1')
         channels = mapping.max()
