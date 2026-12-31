@@ -86,7 +86,7 @@ def callback(outdata, frames, time, status):
 try:
     with sf.SoundFile(args.filename) as f:
         for _ in range(args.buffersize):
-            data = f.read(args.blocksize)
+            data = f.read(args.blocksize, always_2d=True)
             if not len(data):
                 break
             q.put_nowait(data)  # Pre-fill queue
@@ -97,7 +97,7 @@ try:
         with stream:
             timeout = args.blocksize * args.buffersize / f.samplerate
             while len(data):  # type: ignore
-                data = f.read(args.blocksize)
+                data = f.read(args.blocksize, always_2d=True)
                 q.put(data, timeout=timeout)
             event.wait()  # Wait until playback is finished
 except KeyboardInterrupt:
